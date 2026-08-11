@@ -1,0 +1,12 @@
+REM Open a blank text editor before pressing BOOT.
+STRINGLN Keyboard input works.
+DELAY 500
+
+REM End at the starting point so the test does not move the pointer elsewhere.
+MOUSE_MOVE 20 0
+DELAY 200
+MOUSE_MOVE 0 20
+DELAY 200
+MOUSE_MOVE -20 0
+DELAY 200
+MOUSE_MOVE 0 -20

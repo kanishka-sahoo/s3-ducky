@@ -1,0 +1,4 @@
+name: s3-ducky
+description: USB HID and script-drive firmware for the XIAO ESP32-S3
+repository: https://github.com/kanishka-sahoo/s3-ducky
+license: Apache-2.0

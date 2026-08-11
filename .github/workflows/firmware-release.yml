@@ -1,0 +1,166 @@
+name: Firmware build and release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SBOM_VERSION: 1.2.0
+  IDF_TARGET: esp32s3
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: espressif/idf:v5.5.5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < version.txt)"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "version.txt must contain a SemVer release such as 0.1.0" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if [[ "${BASH_REMATCH[1]}" == 0 ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          source /opt/esp/idf/export.sh
+          set -euo pipefail
+          idf.py build
+
+      - name: Verify embedded version
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          actual="$(python -c 'import json; print(json.load(open("build/project_description.json"))["project_version"])')"
+          test "$actual" = "$RELEASE_VERSION"
+
+      - name: Generate SPDX bill of materials
+        shell: bash
+        run: |
+          source /opt/esp/idf/export.sh
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check "esp-idf-sbom==$SBOM_VERSION"
+          esp-idf-sbom create --file-tags \
+            --output-file build/s3-ducky.spdx \
+            build/project_description.json
+
+      - name: Assemble release bundle
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          source /opt/esp/idf/export.sh
+          set -euo pipefail
+          bundle="dist/s3-ducky-v$RELEASE_VERSION"
+          mkdir -p "$bundle"
+          python -m esptool --chip esp32s3 merge_bin \
+            --flash_mode dio --flash_size 8MB --flash_freq 80m \
+            -o "$bundle/s3-ducky-full.bin" \
+            0x0 build/bootloader/bootloader.bin \
+            0x8000 build/partition_table/partition-table.bin \
+            0x10000 build/s3_ducky.bin
+          cp build/bootloader/bootloader.bin "$bundle/"
+          cp build/partition_table/partition-table.bin "$bundle/"
+          cp build/s3_ducky.bin "$bundle/"
+          cp build/flash_args build/flasher_args.json "$bundle/"
+          cp build/s3-ducky.spdx "$bundle/"
+          cp release/FLASHING.txt LICENSE THIRD_PARTY_NOTICES.txt "$bundle/"
+          printf '%s\n' "$GITHUB_SHA" > "$bundle/SOURCE_COMMIT"
+          (
+            cd "$bundle"
+            sha256sum -- * > SHA256SUMS
+          )
+          tar -C dist -czf "dist/s3-ducky-v$RELEASE_VERSION.tar.gz" \
+            "s3-ducky-v$RELEASE_VERSION"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: s3-ducky-v${{ steps.version.outputs.version }}
+          path: |
+            dist/s3-ducky-v${{ steps.version.outputs.version }}.tar.gz
+            dist/s3-ducky-v${{ steps.version.outputs.version }}/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: s3-ducky-v${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Create version tag and GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          archive="dist/s3-ducky-v$RELEASE_VERSION.tar.gz"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$archive")"; then
+              echo "$RELEASE_TAG is already published; keeping the release immutable."
+              exit 0
+            fi
+            echo "$RELEASE_TAG exists but its firmware asset is missing; uploading it."
+            gh release upload "$RELEASE_TAG" "$archive" --repo "$GITHUB_REPOSITORY"
+            exit 0
+          fi
+          args=(
+            "$RELEASE_TAG"
+            "$archive"
+            --repo "$GITHUB_REPOSITORY"
+            --title "s3-ducky $RELEASE_VERSION"
+            --generate-notes
+          )
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            args+=(--verify-tag)
+          else
+            args+=(--target "$GITHUB_SHA")
+          fi
+          if [[ "$PRERELEASE" == true ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"

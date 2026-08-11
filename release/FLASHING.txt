@@ -1,0 +1,26 @@
+Flashing s3-ducky
+=================
+
+You need a Seeed Studio XIAO ESP32-S3 and esptool 5.x:
+
+  python -m pip install "esptool>=5,<6"
+
+The release archive includes a merged image. Replace PORT with the serial port
+for your board, then run:
+
+  python -m esptool --chip esp32s3 --port PORT --baud 460800 \
+    --before default-reset --after hard-reset \
+    write-flash 0x0 s3-ducky-full.bin
+
+If esptool cannot find the board, unplug it, hold BOOT while plugging it back
+in, and release BOOT when the ROM USB device appears. Try 115200 baud if the
+write is unreliable at 460800.
+
+The separate images are provided for debugging or custom flash workflows:
+
+  0x0000  bootloader.bin
+  0x8000  partition-table.bin
+  0x10000 s3-ducky.bin
+
+Check the files against SHA256SUMS before flashing. Installation replaces the
+existing firmware and partition table, so copy off any payload you want to keep.

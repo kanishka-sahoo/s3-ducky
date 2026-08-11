@@ -1,0 +1,14 @@
+REM Open a blank text editor before pressing BOOT.
+DEFAULT_DELAY 20
+VAR $count = 2
+
+STRINGLN Hello from the XIAO ESP32-S3.
+WHILE $count > 0
+    STRINGLN The script is running.
+    $count = $count - 1
+END_WHILE
+
+REM Return the pointer to its starting point after checking relative movement.
+MOUSE_MOVE 10 0
+DELAY 50
+MOUSE_MOVE -10 0

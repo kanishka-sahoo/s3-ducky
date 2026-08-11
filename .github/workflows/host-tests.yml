@@ -1,0 +1,28 @@
+name: Host tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Run host tests
+        run: make -C tests/host clean test
+
+      - name: Run sanitizers
+        run: >-
+          make -C tests/host clean test
+          CFLAGS='-std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror
+          -fsanitize=address,undefined -fno-omit-frame-pointer'

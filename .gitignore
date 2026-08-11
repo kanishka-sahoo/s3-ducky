@@ -1,0 +1,15 @@
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+.DS_Store
+*.swp
+*.swo
+
+# Host-test outputs
+tests/host/build/
+
+# Local editor and tool state
+.idea/
+.vscode/
+compile_commands.json

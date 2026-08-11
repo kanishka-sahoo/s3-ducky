@@ -1,0 +1,52 @@
+name: Bug report
+description: Tell us about a reproducible bug
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep vulnerabilities out of public issues; SECURITY.md explains how to report them.
+        Only test systems you own or have permission to use.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened? What should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Share the smallest safe example that still shows the bug.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      placeholder: Commit SHA or release tag
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Board revision, ESP-IDF version, and host operating system
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Remove credentials and private data before posting.
+      render: shell
+  - type: checkboxes
+    id: authorization
+    attributes:
+      label: Authorization
+      options:
+        - label: I tested only on systems I own or am explicitly authorized to test.
+          required: true
